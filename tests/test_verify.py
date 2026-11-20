@@ -80,7 +80,7 @@ def test_weights_check_passes_for_correct_merge():
     m = tiny_model(0)
     base = {k: v.detach().clone() for k, v in m.state_dict().items()}
     mods = V.group_adapter(make_adapter(m))
-    rep = V.check_weights(base, merged_state(base, mods, 2.0), mods, 2.0, tol=1e-4)
+    rep = V.check_weights(base, merged_state(base, mods, 2.0), mods, 2.0)
     assert rep["passed"], rep
     assert rep["n_changed"] == rep["n_adapted"] == 14 and rep["n_other_identical"] == rep["n_other"]
 
@@ -90,9 +90,43 @@ def test_weights_check_fails_for_wrong_scale_or_unmerged(merged_scale):
     m = tiny_model(0)
     base = {k: v.detach().clone() for k, v in m.state_dict().items()}
     mods = V.group_adapter(make_adapter(m))
-    rep = V.check_weights(base, merged_state(base, mods, merged_scale), mods, 2.0, tol=1e-4)
+    rep = V.check_weights(base, merged_state(base, mods, merged_scale), mods, 2.0)
     assert not rep["passed"]
     assert rep["max_err"] > 0.4
+
+
+def fp16_case(rel_change: float, style: str, merge_scale: float = 2.0, seed: int = 0):
+    """An fp16 base whose adapter update is about rel_change of the weights (the real run had about 0.8%),
+    merged in fp16 either as fp16(exact sum) or the way peft does it (round the update, then add in fp16)."""
+    m = tiny_model(seed)
+    base = {k: v.detach().clone().half() for k, v in m.state_dict().items()}
+    mods = V.group_adapter(make_adapter(m, seed=seed + 1))
+    mods = {k: (A, B * (rel_change * base[V.weight_name(k)].float().norm() / (2.0 * (B @ A).norm()))) for k, (A, B) in mods.items()}
+    merged = dict(base)
+    for key, (A, B) in mods.items():
+        n = V.weight_name(key)
+        delta = merge_scale * (B @ A)
+        merged[n] = ((base[n].float() + delta).half() if style == "exact"
+                     else base[n] + delta.half())
+    return base, merged, mods
+
+
+@pytest.mark.parametrize("style", ["exact", "double_rounding"])
+def test_weights_check_passes_fp16_merge_where_the_fixed_tolerance_failed(style):
+    """Regression for the real run: update of about 0.3% of the weights, merged in fp16. Rounding alone puts
+    err above the old fixed 0.05, but the merge is correct and the derived floor must accept it."""
+    base, merged, mods = fp16_case(0.003, style)
+    rep = V.check_weights(base, merged, mods, 2.0)
+    assert rep["n_match_legacy_tol"] < rep["n_adapted"], "the old fixed tolerance should have failed here"
+    assert rep["passed"], rep
+    assert rep["max_err_over_floor"] <= 2.0
+
+
+@pytest.mark.parametrize("merge_scale", [0.0, 0.25, 1.0])
+def test_weights_check_still_fails_wrong_scales_in_fp16(merge_scale):
+    base, merged, mods = fp16_case(0.003, "exact", merge_scale=merge_scale)
+    rep = V.check_weights(base, merged, mods, 2.0)
+    assert not rep["passed"] and rep["median_err_over_floor"] > 5
 
 
 def test_weights_check_fails_when_base_is_relabeled_as_merged():
@@ -109,7 +143,7 @@ def test_weights_check_fails_when_an_unadapted_tensor_changes():
     mods = V.group_adapter(make_adapter(m))
     merged = merged_state(base, mods, 2.0)
     merged["model.norm.weight"] = merged["model.norm.weight"] + 1.0
-    assert not V.check_weights(base, merged, mods, 2.0, tol=1e-4)["passed"]
+    assert not V.check_weights(base, merged, mods, 2.0)["passed"]
 
 
 def test_set_adapter_scale_zero_is_exactly_base_and_two_matches_merge():
@@ -220,8 +254,8 @@ def test_trained_verdict_passes_real_improvement_and_fails_controls():
     g = np.repeat(np.arange(8), 10)
     base = np.full(80, 1.0) + np.random.RandomState(0).randn(80) * 0.01
     good = base * 0.5
-    ok_w = {"passed": True, "n_changed": 14, "n_adapted": 14, "n_match_expected": 14, "max_err": 0.0}
-    bad_w = {"passed": False, "n_changed": 0, "n_adapted": 14, "n_match_expected": 0, "max_err": 1.0}
+    ok_w = {"passed": True, "n_changed": 14, "n_adapted": 14, "n_match_expected": 14, "max_err": 0.0, "max_err_over_floor": 1.0}
+    bad_w = {"passed": False, "n_changed": 0, "n_adapted": 14, "n_match_expected": 0, "max_err": 1.0, "max_err_over_floor": 20.0}
     assert V.trained_verdict(ok_w, base, good, g)["passed"]
     relabeled = V.trained_verdict(bad_w, base, base.copy(), g)
     assert not relabeled["passed"] and len(relabeled["reasons"]) == 3

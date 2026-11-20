@@ -62,32 +62,51 @@ def adapter_scale(config: Dict[str, Any]) -> float:
 
 def check_weights(base_sd: Dict[str, torch.Tensor], merged_sd: Dict[str, torch.Tensor],
                   modules: Dict[ModuleKey, Tuple[torch.Tensor, torch.Tensor]], scale: float,
-                  tol: float = 0.05) -> Dict[str, Any]:
+                  rounding_factor: float = 2.0, abs_slack: float = 1e-5,
+                  legacy_tol: float = 0.05) -> Dict[str, Any]:
     """Check that merged == base + scale * B @ A on every adapted module and merged == base everywhere else.
 
-    err = ||(merged - base) - scale*B@A|| / ||scale*B@A||. A merge at the wrong scale, an unmerged adapter or
-    the base model relabeled as merged all give err near or above 1. fp16 rounding gives a few percent at most.
+    err    = ||merged - (base + scale*B@A)|| / ||scale*B@A||        (how far the merge is from the exact sum)
+    floor  = ||fp16(exact) - exact|| / ||scale*B@A||                (the error that merely STORING the exact sum in
+                                                                     the merged dtype costs; unavoidable)
+    A module matches when err <= rounding_factor * floor + abs_slack. The factor 2 is a triangle-inequality bound,
+    not a tuned number: a merge that rounds the update to fp16 and then rounds the sum again makes two roundings
+    of similar size. A wrong scale, an unmerged adapter or the base relabeled as merged give err of 0.5 to 1.0,
+    an order of magnitude above the floor.
+
+    REVISION NOTE: the first version used a fixed absolute tolerance of 0.05, chosen before measuring. On the real
+    merge (adapter change about 1% of the weights) fp16 rounding alone gave up to 0.055, so that version failed a
+    correct merge. The fixed-tolerance result is still reported as n_match_legacy_tol for the record.
     """
     names = {weight_name(k) for k in modules}
     missing = sorted(n for n in names if n not in base_sd or n not in merged_sd)
     if missing:
         raise KeyError(f"adapted weights missing from base or merged state dict: {missing[:5]}")
-    rel_change, err = [], []
+    rel_change, err, floor = [], [], []
     for key, (A, B) in modules.items():
         n = weight_name(key)
-        wb, wm = base_sd[n].float(), merged_sd[n].float()
+        wb, wm = base_sd[n].float(), merged_sd[n]
         expected = scale * (B.float() @ A.float())
-        rel_change.append(((wm - wb).norm() / wb.norm()).item())
-        err.append((((wm - wb) - expected).norm() / expected.norm().clamp_min(1e-12)).item())
+        exact = wb + expected
+        en = expected.norm().clamp_min(1e-12)
+        rel_change.append(((wm.float() - wb).norm() / wb.norm()).item())
+        err.append(((wm.float() - exact).norm() / en).item())
+        floor.append(((exact.to(wm.dtype).float() - exact).norm() / en).item())
     others = [n for n in base_sd if n not in names]
     only_base = sorted(set(base_sd) - set(merged_sd))
     only_merged = sorted(set(merged_sd) - set(base_sd))
     identical = sum(1 for n in others if n in merged_sd and torch.equal(base_sd[n], merged_sd[n]))
-    rc, er = np.array(rel_change), np.array(err)
+    rc, er, fl = np.array(rel_change), np.array(err), np.array(floor)
+    ratio = er / np.maximum(fl, 1e-12)
     report = {
-        "n_adapted": len(modules), "n_changed": int((rc > 0).sum()), "n_match_expected": int((er <= tol).sum()),
+        "n_adapted": len(modules), "n_changed": int((rc > 0).sum()),
+        "n_match_expected": int((er <= rounding_factor * fl + abs_slack).sum()),
+        "n_match_legacy_tol": int((er <= legacy_tol).sum()), "legacy_tol": legacy_tol,
         "median_rel_change": float(np.median(rc)), "max_rel_change": float(rc.max()),
-        "median_err": float(np.median(er)), "max_err": float(er.max()), "tol": tol, "scale": scale,
+        "median_err": float(np.median(er)), "max_err": float(er.max()),
+        "median_floor": float(np.median(fl)), "max_floor": float(fl.max()),
+        "median_err_over_floor": float(np.median(ratio)), "max_err_over_floor": float(ratio.max()),
+        "rounding_factor": rounding_factor, "abs_slack": abs_slack, "scale": scale,
         "n_other": len(others), "n_other_identical": identical,
         "only_in_base": only_base[:5], "only_in_merged": only_merged[:5],
     }
@@ -296,7 +315,8 @@ def trained_verdict(weights: Optional[Dict[str, Any]], nll_base: np.ndarray, nll
     reasons = []
     if weights is not None and not weights["passed"]:
         reasons.append(f"weights check failed (changed {weights['n_changed']}/{weights['n_adapted']}, "
-                       f"match {weights['n_match_expected']}/{weights['n_adapted']}, max_err {weights['max_err']:.3f})")
+                       f"match {weights['n_match_expected']}/{weights['n_adapted']}, max_err {weights['max_err']:.3f}, "
+                       f"max err/floor {weights['max_err_over_floor']:.1f})")
     if rel < min_rel_improvement:
         reasons.append(f"loss improved {rel:.1%}, below the {min_rel_improvement:.0%} bar")
     if lo <= 0:
