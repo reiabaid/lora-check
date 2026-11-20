@@ -1,0 +1,33 @@
+# fp16 LoRA SFT for Qwen2.5-1.5B-Instruct on the schema-split JSON extraction data.
+# Every value is explicit on purpose. Soup's defaults would silently change the experiment:
+#   quantization default is 4bit (QLoRA), lora r=64/alpha=16 (scale 0.25), target_modules auto,
+#   lr 2e-5, batch auto, val_split 0.1 by ROW (leaks schemas), seed unset.
+base: Qwen/Qwen2.5-1.5B-Instruct
+task: sft
+data:
+  train: /content/data/train.jsonl
+  format: chatml
+  val_split: 0.0                 # no row-level validation split; held-out evaluation uses test.jsonl (by schema)
+  max_length: 512                # longest training example is 423 tokens, so nothing is truncated
+  train_on_responses_only: true
+training:
+  epochs: 3
+  lr: 2.0e-4
+  batch_size: 2                  # matches the settings in notes/predictions.md
+  gradient_accumulation_steps: 8 # effective batch 16
+  seed: 1234
+  data_seed: 1234
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  scheduler: cosine
+  save_steps: 100
+  logging_steps: 5
+  quantization: none             # fp16 LoRA, NOT QLoRA: merge then quantize afterwards
+  gradient_checkpointing: false
+  lora:
+    r: 16
+    alpha: 32                    # scale alpha/r = 2
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+output: /content/drive/MyDrive/lora-check/train_run1/output
