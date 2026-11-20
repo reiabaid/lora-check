@@ -65,3 +65,20 @@ Why: small batch keeps a 15 GB T4 safe, and 512 should cover most examples.
 - Will `soup ship` pass a broken model? Yes, probably the wrong-scale merge.
   Why: it only checks a task win and small bundled suites. A weak but nonzero improvement could still pass.
   I expect it to correctly reject a model identical to the base.
+
+---
+## Addendum A: merge and 4-bit predictions (2026-11-20, before the merge run)
+
+Edit anything you disagree with, then commit before running the merge notebook.
+The earlier merge and quantization memory guesses above stay as they are.
+
+- Merged fp16 folder size: about 3.1 GB.
+  Why: 1.54 billion parameters at 2 bytes each.
+- 4-bit folder size: about 1.2 GB.
+  Why: most weights shrink to about a quarter, but the embedding table stays 16-bit (about 0.5 GB).
+- Weights that change in the merge: all 196 adapted modules differ from the base.
+  Why: every adapter matrix moved away from zero during training.
+- The merged model stops at the end-of-turn token `<|im_end|>`.
+  Why: that token was part of what the model trained on.
+- The base used for the merge is the same version that was trained.
+  Why: the notebook pins it and fails if it differs.
