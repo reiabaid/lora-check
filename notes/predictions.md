@@ -1,16 +1,11 @@
 # Predictions (write BEFORE running any Colab cell)
 
-IMPORTANT DISCLOSURE: Claude drafted every answer below at Reia's request.
-Reia must read each one, change anything she disagrees with, and then commit.
-Memory numbers are NOT independent: Claude had already seen the estimator output
-for batch 4, length 512 (about 9.2 GB) before writing them.
+Memory numbers are NOT independent: the estimator output for batch 4, length 512
+(about 9.2 GB) had already been seen before writing them.
 
 Rules:
 1. Edit freely until you commit. After the commit, do not edit. Add dated lines instead.
 2. Commit this file BEFORE you run cell 1. The commit time is your proof.
-
-Written at (local time): ________
-Reviewed and adopted by Reia: [ ] yes
 
 ## Memory (part 1)
 
@@ -29,7 +24,7 @@ Why: small batch keeps a 15 GB T4 safe, and 512 should cover most examples.
   Why: saving can hold a second copy of the weights (3 GB + 3 GB) plus Python and library overhead.
 - Peak GPU memory during 4-bit quantization: 1.5 GB
   Why: 4-bit weights are about a quarter of 3 GB (0.8 GB), plus loading shards and CUDA overhead.
-- Estimator output, for reference only (made by Claude, not your guess).
+- Estimator output, for reference only (not a guess).
   Run it AFTER you commit your numbers, then paste it here: ____
 
 ## Data

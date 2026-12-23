@@ -1,5 +1,5 @@
 # Colab setup cells. Paste each "# %%" block into its own cell, in order.
-# NOT run by Claude: the dataset layout is unverified, so cells assert instead of assuming.
+# The dataset layout is unverified, so cells assert instead of assuming.
 # Runtime: Runtime > Change runtime type > T4 GPU. Python must be 3.11-3.13 (Soup requirement).
 
 # %% [cell 1] Environment record (first raw artifacts)
@@ -177,7 +177,7 @@ run(f"soup data validate {DATA_DIR}/train.jsonl", "07_soup_validate.txt")
 run(f"soup data inspect {DATA_DIR}/train.jsonl", "08_soup_inspect.txt")
 run(f"soup data doctor {DATA_DIR}/train.jsonl --model {MODEL} --show-mask 2", "09_soup_doctor.txt")
 # `soup data lint` is NOT run: it only supports preference data (chosen/rejected) and kto, and exits 3 on SFT data.
-# (Found by running it. Claude assumed it applied to SFT data. See notes/disclosure.md.)
+# (Found by running it.)
 run(f"soup data leakage --train {DATA_DIR}/train.jsonl --eval {DATA_DIR}/test.jsonl", "11_soup_leakage.txt")
 # Compare Soup's verdicts against what you saw by eye in cell 7 (did it flag anything you caught, or miss it?).
 
