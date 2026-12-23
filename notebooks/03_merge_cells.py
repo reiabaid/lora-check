@@ -28,7 +28,7 @@ def run(cmd: str, logfile: str) -> int:
         raise RuntimeError(f"command failed (exit {rc}): {cmd}")
     return rc
 
-run('pip install -q "soup-cli[train]"', "00_pip_install.txt")
+run('pip install -q "soup-cli[train]==0.78.0" transformers==5.22.1 peft==0.21.2 trl==0.29.1 bitsandbytes==0.50.2', "00_pip_install.txt")
 run("pip uninstall -y torchao", "01_torchao_uninstall.txt")     # Colab preinstalls a version that breaks peft (seen in training)
 run("pip freeze", "02_pip_freeze.txt")
 run("soup --version", "03_soup_version.txt")

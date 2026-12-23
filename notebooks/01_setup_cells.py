@@ -27,7 +27,7 @@ print(sys.version)
 run("nvidia-smi", "00_nvidia_smi_setup.txt")
 
 # %% [cell 2] Install Soup (quote the extra). Then record exact versions.
-run('pip install "soup-cli[train]"', "01_pip_install.txt")
+run('pip install "soup-cli[train]==0.78.0" transformers==5.22.1 peft==0.21.2 trl==0.29.1 bitsandbytes==0.50.2', "01_pip_install.txt")
 run("pip freeze", "02_pip_freeze.txt")
 run("soup --version", "03_soup_version.txt")
 run("soup --help", "04_soup_help.txt")            # confirm real command names before using them

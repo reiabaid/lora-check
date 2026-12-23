@@ -36,7 +36,7 @@ for name, want in EXPECTED.items():
     assert got == want, f"{name} hash {got} != expected {want}: wrong data, stop"
 print("rows:", {n: sum(1 for _ in open(f"{DATA_DIR}/{n}", encoding="utf-8")) for n in EXPECTED})
 
-run('pip install -q "soup-cli[train]"', "00_pip_install.txt")
+run('pip install -q "soup-cli[train]==0.78.0" transformers==5.22.1 peft==0.21.2 trl==0.29.1 bitsandbytes==0.50.2', "00_pip_install.txt")
 run("pip freeze", "01_pip_freeze.txt")
 run("soup --version", "02_soup_version.txt")
 run("nvidia-smi", "03_nvidia_smi_before.txt")

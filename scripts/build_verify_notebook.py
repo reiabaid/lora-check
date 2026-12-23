@@ -41,7 +41,7 @@ def run(cmd: str, logfile: str) -> int:
         raise RuntimeError(f"command failed (exit {rc}): {cmd}")
     return rc
 
-run('pip install -q "soup-cli[train]"', "00_pip_install.txt")
+run('pip install -q "soup-cli[train]==0.78.0" transformers==5.22.1 peft==0.21.2 trl==0.29.1 bitsandbytes==0.50.2', "00_pip_install.txt")
 run("pip uninstall -y torchao", "01_torchao_uninstall.txt")
 run("pip freeze", "02_pip_freeze.txt")
 run("nvidia-smi", "03_nvidia_smi.txt")
@@ -54,8 +54,12 @@ protocol = {"device": torch.cuda.get_device_name(0), "device_type": "cuda", "tor
 json.dump(protocol, open(f"{LOG_DIR}/04_protocol.json", "w"), indent=1); print(protocol)
 
 def sha16(path): return hashlib.sha256(open(path, "rb").read()).hexdigest()[:16]
-EXPECT = {TEST: "7fde246fe50f4e47", f"{MERGED16}/model.safetensors": "f3b5612c0fbbc5cd",
-          f"{MERGED4}/model.safetensors": "17020947061d19a1"}
+# The test data is rebuilt byte for byte, so its hash stays pinned. A retrained model is not byte identical,
+# so the merged models are compared with the hashes that 03_merge recorded when it wrote them.
+MADE = json.load(open(f"{ROOT}/merge_run1/logs/32_artifact_hashes.json"))
+EXPECT = {TEST: "7fde246fe50f4e47"}
+for d in (MERGED16, MERGED4):
+    EXPECT[f"{d}/model.safetensors"] = MADE[f"{d}/model.safetensors"]
 for path, want in EXPECT.items():
     got = sha16(path); print(os.path.basename(path), got, "OK" if got == want else "MISMATCH")
     assert got == want, f"{path}: hash {got} != recorded {want}. These are not the artifacts that were produced."
